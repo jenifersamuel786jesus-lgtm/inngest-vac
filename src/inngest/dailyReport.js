@@ -6,7 +6,7 @@ const dailyReport = inngest.createFunction(
     {
         id: "daily-ticket-report",
         triggers: [
-            { cron: "*/1 * * * *" }
+            { cron: "0 9 * * *" }
         ]
     },
     async ({ step }) => {
