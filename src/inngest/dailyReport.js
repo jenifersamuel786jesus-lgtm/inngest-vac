@@ -1,6 +1,6 @@
 
 const { inngest } = require("./client");
-const { getDatabase } = require("./database");
+const { pool } = require("./database");
 
 const dailyReport = inngest.createFunction(
     {
@@ -13,9 +13,7 @@ const dailyReport = inngest.createFunction(
         const report = await step.run(
             "generate-ticket-report",
             async () => {
-                const db = await getDatabase();
-
-                const rows = db.exec(`
+                const result = await pool.query(`
                     SELECT status, COUNT(*) AS total
                     FROM tickets
                     GROUP BY status
@@ -27,11 +25,9 @@ const dailyReport = inngest.createFunction(
                     Resolved: 0
                 };
 
-                if (rows.length) {
-                    rows[0].values.forEach(([status, total]) => {
-                        counts[status] = total;
-                    });
-                }
+                result.rows.forEach(row => {
+                    counts[row.status] = Number(row.total);
+                });
 
                 const totalTickets =
                     counts.Open +

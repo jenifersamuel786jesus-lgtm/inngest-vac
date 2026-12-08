@@ -1,7 +1,11 @@
+
 require("dotenv").config();
+
 const express = require("express");
 const { serve } = require("inngest/express");
 const { inngest } = require("./src/inngest/client");
+const { pool, initDatabase } = require("./src/inngest/database");
+
 const { welcomeFunction } = require("./src/inngest/welcome");
 const { reminderFunction } = require("./src/inngest/reminder");
 const { dailyReport } = require("./src/inngest/dailyReport");
@@ -9,52 +13,77 @@ const { orderFunction } = require("./src/inngest/order");
 const { apiIntegration } = require("./src/inngest/apiIntegration");
 const { databaseIntegration } = require("./src/inngest/databaseIntegration");
 const { emailIntegration } = require("./src/inngest/emailIntegration");
-const app = express();
 
+const app = express();
 
 app.use(express.json());
 
+// CORS for the deployed frontend
+app.use((req, res, next) => {
+    res.header(
+        "Access-Control-Allow-Origin",
+        process.env.FRONTEND_URL || "*"
+    );
+    res.header(
+        "Access-Control-Allow-Methods",
+        "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    );
+    res.header(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization"
+    );
+
+    if (req.method === "OPTIONS") {
+        return res.sendStatus(204);
+    }
+
+    next();
+});
+
+// Inngest functions
 app.use(
     "/api/inngest",
     serve({
         client: inngest,
-        functions: [welcomeFunction,reminderFunction,orderFunction,apiIntegration,databaseIntegration,emailIntegration,dailyReport]
+        functions: [
+            welcomeFunction,
+            reminderFunction,
+            orderFunction,
+            apiIntegration,
+            databaseIntegration,
+            emailIntegration,
+            dailyReport
+        ]
     })
 );
 
+// Health check
 app.get("/", (req, res) => {
-    res.send("My Inngest Training Server is Running!");
+    res.send("TicketFlow Backend is Running!");
 });
+
+// Signup
 app.post("/signup", async (req, res) => {
     try {
-        const name = req.body.name;
+        const { name } = req.body;
 
         if (!name) {
-            return res.status(400).json({
-                error: "Name is required"
-            });
+            return res.status(400).json({ error: "Name is required" });
         }
 
         await inngest.send({
             name: "user/signup",
-            data: {
-                name: name
-            }
+            data: { name }
         });
 
-        res.json({
-            message: "Signup event sent successfully!"
-        });
-
+        res.json({ message: "Signup event sent successfully!" });
     } catch (error) {
         console.error(error);
-
-        res.status(500).json({
-            error: "Failed to send event"
-        });
+        res.status(500).json({ error: "Failed to send event" });
     }
 });
 
+// Reminder
 app.post("/remind", async (req, res) => {
     try {
         const ticketId = Number(
@@ -69,16 +98,13 @@ app.post("/remind", async (req, res) => {
 
         const result = await inngest.send({
             name: "ticket/reminder",
-            data: {
-                ticketId
-            }
+            data: { ticketId }
         });
 
         res.json({
             message: "Ticket reminder event sent!",
             result
         });
-
     } catch (error) {
         console.error(error);
         res.status(500).json({
@@ -87,34 +113,37 @@ app.post("/remind", async (req, res) => {
     }
 });
 
+// Order
 app.post("/order", async (req, res) => {
-    const result = await inngest.send({
-        name: "order/placed",
-        data: {
-            orderId: req.body.orderId
-        }
-    });
+    try {
+        const result = await inngest.send({
+            name: "order/placed",
+            data: { orderId: req.body.orderId }
+        });
 
-    res.json({
-        message: "Order event sent",
-        result
-    });
+        res.json({ message: "Order event sent", result });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: "Order event failed" });
+    }
 });
+
+// Cancel order
 app.post("/cancel-order", async (req, res) => {
-    const result = await inngest.send({
-        name: "order/cancelled",
-        data: {
-            orderId: req.body.orderId
-        }
-    });
+    try {
+        const result = await inngest.send({
+            name: "order/cancelled",
+            data: { orderId: req.body.orderId }
+        });
 
-    res.json({
-        message: "Cancellation event sent",
-        result
-    });
+        res.json({ message: "Cancellation event sent", result });
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ error: "Cancellation event failed" });
+    }
 });
 
-
+// Create ticket
 app.post("/ticket", async (req, res) => {
     try {
         const ticketData = {
@@ -148,20 +177,13 @@ app.post("/ticket", async (req, res) => {
 
         const emailResult = await inngest.send({
             name: "ticket/email",
-            data: {
-                email: ticketData.email
-            }
+            data: { email: ticketData.email }
         });
 
-        const { getDatabase, saveDatabase } =
-            require("./src/inngest/database");
-
-        const db = await getDatabase();
-
-        db.run(
+        await pool.query(
             `INSERT INTO notifications
              (title, message, type, created_at)
-             VALUES (?, ?, ?, ?)`,
+             VALUES ($1, $2, $3, $4)`,
             [
                 "New ticket created",
                 `A support ticket was submitted by ${ticketData.customer}`,
@@ -169,8 +191,6 @@ app.post("/ticket", async (req, res) => {
                 new Date().toISOString()
             ]
         );
-
-        saveDatabase();
 
         res.json({
             message: "All three ticket events sent successfully!",
@@ -180,48 +200,48 @@ app.post("/ticket", async (req, res) => {
                 email: emailResult
             }
         });
-
     } catch (error) {
         console.error(error);
-
-        res.status(500).json({
-            error: "Ticket workflow failed"
-        });
+        res.status(500).json({ error: "Ticket workflow failed" });
     }
 });
 
+// Update ticket status
 app.patch("/tickets/:id/status", async (req, res) => {
     try {
-        const { getDatabase, saveDatabase } = require("./src/inngest/database");
-        const db = await getDatabase();
-
         const id = Number(req.params.id.replace("TK-", ""));
         const { status } = req.body;
 
         const allowedStatuses = ["Open", "In Progress", "Resolved"];
 
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: "Invalid ticket ID" });
+        }
+
         if (!allowedStatuses.includes(status)) {
             return res.status(400).json({ error: "Invalid status" });
         }
 
-        db.run(
-            "UPDATE tickets SET status = ? WHERE id = ?",
+        const result = await pool.query(
+            "UPDATE tickets SET status = $1 WHERE id = $2",
             [status, id]
         );
 
-        
-        db.run(
-    `INSERT INTO notifications (title, message, type, created_at)
-     VALUES (?, ?, ?, ?)`,
-    [
-        "Ticket status updated",
-        `Ticket TK-${String(id).padStart(4, "0")} changed to ${status}`,
-        "info",
-        new Date().toISOString()
-    ]
-);
+        if (result.rowCount === 0) {
+            return res.status(404).json({ error: "Ticket not found" });
+        }
 
-saveDatabase();
+        await pool.query(
+            `INSERT INTO notifications
+             (title, message, type, created_at)
+             VALUES ($1, $2, $3, $4)`,
+            [
+                "Ticket status updated",
+                `Ticket TK-${String(id).padStart(4, "0")} changed to ${status}`,
+                "info",
+                new Date().toISOString()
+            ]
+        );
 
         res.json({ message: "Ticket status updated successfully" });
     } catch (error) {
@@ -233,28 +253,22 @@ saveDatabase();
 // Get one ticket
 app.get("/tickets/:id", async (req, res) => {
     try {
-        const { getDatabase } = require("./src/inngest/database");
-        const db = await getDatabase();
         const id = Number(req.params.id.replace("TK-", ""));
 
-        const result = db.exec(
-            "SELECT * FROM tickets WHERE id = ?",
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: "Invalid ticket ID" });
+        }
+
+        const result = await pool.query(
+            "SELECT * FROM tickets WHERE id = $1",
             [id]
         );
 
-        if (!result.length || !result[0].values.length) {
+        if (result.rows.length === 0) {
             return res.status(404).json({ error: "Ticket not found" });
         }
 
-        const columns = result[0].columns;
-        const values = result[0].values[0];
-        const ticket = {};
-
-        columns.forEach((column, index) => {
-            ticket[column] = values[index];
-        });
-
-        res.json(ticket);
+        res.json(result.rows[0]);
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: "Failed to retrieve ticket" });
@@ -264,40 +278,46 @@ app.get("/tickets/:id", async (req, res) => {
 // Edit ticket
 app.put("/tickets/:id", async (req, res) => {
     try {
-        const { getDatabase, saveDatabase } = require("./src/inngest/database");
-        const db = await getDatabase();
         const id = Number(req.params.id.replace("TK-", ""));
-
         const { customer, email, title, description, priority } = req.body;
 
-        if (!customer || !email || !title || !description) {
-            return res.status(400).json({ error: "All ticket fields are required" });
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: "Invalid ticket ID" });
         }
 
-        db.run(
+        if (!customer || !email || !title || !description) {
+            return res.status(400).json({
+                error: "All ticket fields are required"
+            });
+        }
+
+        const result = await pool.query(
             `UPDATE tickets
-             SET customer = ?, email = ?, title = ?, description = ?, priority = ?
-             WHERE id = ?`,
+             SET customer = $1,
+                 email = $2,
+                 title = $3,
+                 description = $4,
+                 priority = $5
+             WHERE id = $6`,
             [customer, email, title, description, priority || "Medium", id]
         );
 
-        if (db.getRowsModified() === 0) {
+        if (result.rowCount === 0) {
             return res.status(404).json({ error: "Ticket not found" });
         }
 
-        
-        db.run(
-    `INSERT INTO notifications (title, message, type, created_at)
-     VALUES (?, ?, ?, ?)`,
-    [
-        "Ticket updated",
-        `Ticket TK-${String(id).padStart(4, "0")} was edited`,
-        "info",
-        new Date().toISOString()
-    ]
-);
+        await pool.query(
+            `INSERT INTO notifications
+             (title, message, type, created_at)
+             VALUES ($1, $2, $3, $4)`,
+            [
+                "Ticket updated",
+                `Ticket TK-${String(id).padStart(4, "0")} was edited`,
+                "info",
+                new Date().toISOString()
+            ]
+        );
 
-saveDatabase();
         res.json({ message: "Ticket updated successfully" });
     } catch (error) {
         console.error(error);
@@ -308,28 +328,33 @@ saveDatabase();
 // Delete ticket
 app.delete("/tickets/:id", async (req, res) => {
     try {
-        const { getDatabase, saveDatabase } = require("./src/inngest/database");
-        const db = await getDatabase();
         const id = Number(req.params.id.replace("TK-", ""));
 
-        db.run("DELETE FROM tickets WHERE id = ?", [id]);
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ error: "Invalid ticket ID" });
+        }
 
-        if (db.getRowsModified() === 0) {
+        const result = await pool.query(
+            "DELETE FROM tickets WHERE id = $1",
+            [id]
+        );
+
+        if (result.rowCount === 0) {
             return res.status(404).json({ error: "Ticket not found" });
         }
-        db.run(
-    `INSERT INTO notifications (title, message, type, created_at)
-     VALUES (?, ?, ?, ?)`,
-    [
-        "Ticket deleted",
-        `Ticket TK-${String(id).padStart(4, "0")} was deleted`,
-        "warning",
-        new Date().toISOString()
-    ]
-);
 
+        await pool.query(
+            `INSERT INTO notifications
+             (title, message, type, created_at)
+             VALUES ($1, $2, $3, $4)`,
+            [
+                "Ticket deleted",
+                `Ticket TK-${String(id).padStart(4, "0")} was deleted`,
+                "warning",
+                new Date().toISOString()
+            ]
+        );
 
-        saveDatabase();
         res.json({ message: "Ticket deleted successfully" });
     } catch (error) {
         console.error(error);
@@ -340,29 +365,11 @@ app.delete("/tickets/:id", async (req, res) => {
 // Get notifications
 app.get("/notifications", async (req, res) => {
     try {
-        const { getDatabase } = require("./src/inngest/database");
-        const db = await getDatabase();
+        const result = await pool.query(
+            "SELECT * FROM notifications ORDER BY id DESC"
+        );
 
-        const result = db.exec(`
-            SELECT * FROM notifications
-            ORDER BY id DESC
-        `);
-
-        if (!result.length) {
-            return res.json([]);
-        }
-
-        const columns = result[0].columns;
-
-        const notifications = result[0].values.map(row => {
-            const item = {};
-            columns.forEach((column, index) => {
-                item[column] = row[index];
-            });
-            return item;
-        });
-
-        res.json(notifications);
+        res.json(result.rows);
     } catch (error) {
         console.error(error);
         res.status(500).json({
@@ -374,10 +381,6 @@ app.get("/notifications", async (req, res) => {
 // Mark one notification as read
 app.patch("/notifications/:id/read", async (req, res) => {
     try {
-        const { getDatabase, saveDatabase } =
-            require("./src/inngest/database");
-
-        const db = await getDatabase();
         const id = Number(req.params.id);
 
         if (!Number.isInteger(id) || id <= 0) {
@@ -386,18 +389,16 @@ app.patch("/notifications/:id/read", async (req, res) => {
             });
         }
 
-        db.run(
-            "UPDATE notifications SET is_read = 1 WHERE id = ?",
+        const result = await pool.query(
+            "UPDATE notifications SET is_read = 1 WHERE id = $1",
             [id]
         );
 
-        if (db.getRowsModified() === 0) {
+        if (result.rowCount === 0) {
             return res.status(404).json({
                 error: "Notification not found"
             });
         }
-
-        saveDatabase();
 
         res.json({ message: "Notification marked as read" });
     } catch (error) {
@@ -411,14 +412,9 @@ app.patch("/notifications/:id/read", async (req, res) => {
 // Mark all notifications as read
 app.post("/notifications/read-all", async (req, res) => {
     try {
-        const { getDatabase, saveDatabase } =
-            require("./src/inngest/database");
-
-        const db = await getDatabase();
-
-        db.run("UPDATE notifications SET is_read = 1");
-
-        saveDatabase();
+        await pool.query(
+            "UPDATE notifications SET is_read = 1"
+        );
 
         res.json({
             message: "All notifications marked as read"
@@ -431,34 +427,14 @@ app.post("/notifications/read-all", async (req, res) => {
     }
 });
 
+// Get all tickets
 app.get("/tickets", async (req, res) => {
     try {
-        const { getDatabase } = require("./src/inngest/database");
-        const db = await getDatabase();
-
-        const result = db.exec(
+        const result = await pool.query(
             "SELECT * FROM tickets ORDER BY id DESC"
         );
 
-        if (result.length === 0) {
-            return res.json([]);
-        }
-
-        const columns = result[0].columns;
-        const rows = result[0].values;
-
-        const tickets = rows.map(row => {
-            const ticket = {};
-
-            columns.forEach((column, index) => {
-                ticket[column] = row[index];
-            });
-
-            return ticket;
-        });
-
-        res.json(tickets);
-
+        res.json(result.rows);
     } catch (error) {
         console.error(error);
         res.status(500).json({
@@ -467,6 +443,7 @@ app.get("/tickets", async (req, res) => {
     }
 });
 
+// Send database event
 app.post("/save-ticket", async (req, res) => {
     try {
         const result = await inngest.send({
@@ -481,7 +458,6 @@ app.post("/save-ticket", async (req, res) => {
             message: "Database event sent successfully!",
             result
         });
-
     } catch (error) {
         console.error(error);
         res.status(500).json({
@@ -489,31 +465,37 @@ app.post("/save-ticket", async (req, res) => {
         });
     }
 });
+
+// Send email event
 app.post("/send-email", async (req, res) => {
     try {
         const result = await inngest.send({
             name: "ticket/email",
-            data: {
-                email: req.body.email
-            }
+            data: { email: req.body.email }
         });
 
         res.json({
             message: "Email event sent successfully!",
             result
         });
-
     } catch (error) {
         console.error(error);
-
         res.status(500).json({
             error: "Failed to send email event"
         });
     }
 });
 
+// Start server after database initialization
 const PORT = process.env.PORT || 3000;
 
-app.listen(PORT, () => {
-    console.log(`Server running at http://localhost:${PORT}`);
-});
+initDatabase()
+    .then(() => {
+        app.listen(PORT, () => {
+            console.log(`TicketFlow server running on port ${PORT}`);
+        });
+    })
+    .catch(error => {
+        console.error("Database initialization failed:", error);
+        process.exit(1);
+    });

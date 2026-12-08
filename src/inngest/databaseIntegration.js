@@ -1,6 +1,6 @@
 
 const { inngest } = require("./client");
-const { getDatabase, saveDatabase } = require("./database");
+const { pool } = require("./database");
 
 const databaseIntegration = inngest.createFunction(
     {
@@ -12,24 +12,20 @@ const databaseIntegration = inngest.createFunction(
         const result = await step.run(
             "save-ticket-to-database",
             async () => {
-                const db = await getDatabase();
-
-                db.run(
+                await pool.query(
                     `INSERT INTO tickets
                     (customer, email, title, description, priority, status, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                    VALUES ($1, $2, $3, $4, $5, $6, $7)`,
                     [
                         event.data.customer,
                         event.data.email,
                         event.data.title,
                         event.data.description,
-                        event.data.priority,
+                        event.data.priority || "Medium",
                         "Open",
                         new Date().toISOString()
                     ]
                 );
-
-                saveDatabase();
 
                 return {
                     status: "Ticket saved successfully",
