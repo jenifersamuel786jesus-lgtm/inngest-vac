@@ -1,6 +1,5 @@
 
 const { inngest } = require("./client");
-const nodemailer = require("nodemailer");
 
 const emailIntegration = inngest.createFunction(
     {
@@ -11,39 +10,20 @@ const emailIntegration = inngest.createFunction(
     },
 
     async ({ event, step }) => {
-
         const result = await step.run(
-            "send-test-email",
+            "prepare-email-notification",
             async () => {
-
-                const testAccount =
-                    await nodemailer.createTestAccount();
-
-                const transporter = nodemailer.createTransport({
-                    host: "smtp.ethereal.email",
-                    port: 587,
-                    secure: false,
-                    auth: {
-                        user: testAccount.user,
-                        pass: testAccount.pass
-                    }
-                });
-
-                const info = await transporter.sendMail({
-                    from: '"Inngest Training" <test@example.com>',
-                    to: event.data.email,
-                    subject: "Ticket Created Successfully",
-                    text: "Your ticket has been created successfully."
-                });
-
                 return {
-                    message: "Test email created",
-                    previewUrl: nodemailer.getTestMessageUrl(info)
+                    message: "Email notification prepared successfully",
+                    recipient: event.data.email,
+                    subject: "Ticket Created Successfully",
+                    status: "Prepared",
+                    preparedAt: new Date().toISOString()
                 };
             }
         );
 
-        console.log("Email result:", result);
+        console.log("Email notification:", result);
 
         return result;
     }
