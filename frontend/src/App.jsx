@@ -1,3 +1,4 @@
+import { API_BASE } from './api';
 import { useEffect, useState } from "react";
 import CreateTicket from "./CreateTicket";
 import Customers from "./Customers";
@@ -79,7 +80,7 @@ const unreadCount = notifications.filter(
 ).length;
 async function handleCreateTicket() {
   try {
-    const response = await fetch("/tickets");
+    const response = await fetch(`${API_BASE}/tickets`);
     const data = await response.json();
 
     if (!response.ok) {
@@ -105,7 +106,7 @@ async function handleCreateTicket() {
 }
 async function handleStatusUpdate(ticketId, newStatus) {
   try {
-    const response = await fetch(`/tickets/${ticketId}/status`, {
+    const response = await fetch(`${API_BASE}/tickets/${ticketId}/status`, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json"
@@ -133,7 +134,7 @@ async function handleStatusUpdate(ticketId, newStatus) {
 useEffect(() => {
   async function loadTickets() {
     try {
-      const response = await fetch("/tickets");
+      const response = await fetch(`${API_BASE}/tickets`);
       const data = await response.json();
 
       if (response.ok) {
@@ -158,7 +159,7 @@ useEffect(() => {
 }, []);
 async function loadNotifications() {
   try {
-    const response = await fetch("/notifications");
+    const response = await fetch(`${API_BASE}/notifications`);
     const data = await response.json();
 
     if (response.ok) {
@@ -171,7 +172,7 @@ async function loadNotifications() {
 
 async function handleMarkRead(id) {
   try {
-    const response = await fetch(`/notifications/${id}/read`, {
+    const response = await fetch(`${API_BASE}/notifications/${id}/read`, {
       method: "PATCH"
     });
 
@@ -187,7 +188,7 @@ async function handleMarkRead(id) {
 
 async function handleMarkAllRead() {
   try {
-    const response = await fetch("/notifications/read-all", {
+    const response = await fetch(`${API_BASE}/notifications/read-all`, {
       method: "POST"
     });
 
@@ -462,3 +463,4 @@ useEffect(() => {
 }
 
 export default App;
+

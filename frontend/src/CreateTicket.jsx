@@ -1,3 +1,4 @@
+import { API_BASE } from './api';
 
 import { useState } from "react";
 import { Ticket, Send } from "lucide-react";
@@ -23,7 +24,7 @@ function CreateTicket({ onSubmit }) {
   e.preventDefault();
 
   try {
-    const response = await fetch("/ticket", {
+    const response = await fetch(`${API_BASE}/ticket`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
@@ -114,3 +115,4 @@ function CreateTicket({ onSubmit }) {
 }
 
 export default CreateTicket;
+

@@ -1,3 +1,4 @@
+import { API_BASE } from './api';
 
 import { useMemo, useState } from "react";
 import {
@@ -82,7 +83,7 @@ function Tickets({ tickets, onStatusUpdate }) {
     try {
       setSaving(true);
 
-      const response = await fetch(`/tickets/${selectedTicket.id}`, {
+      const response = await fetch(`${API_BASE}/tickets/${selectedTicket.id}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json"
@@ -112,7 +113,7 @@ function Tickets({ tickets, onStatusUpdate }) {
     if (!confirmed) return;
 
     try {
-      const response = await fetch(`/tickets/${ticket.id}`, {
+      const response = await fetch(`${API_BASE}/tickets/${ticket.id}`, {
         method: "DELETE"
       });
 
@@ -403,3 +404,4 @@ function Tickets({ tickets, onStatusUpdate }) {
 }
 
 export default Tickets;
+
